@@ -30,9 +30,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: https://github.com/jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+      - uses: https://github.com/jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          version: 2026.10.25
+          version: 2026.12.0
           # No mise install here: with a mise.lock in the caller, mise-action adds --locked,
           # which refuses uv@0.12.24 when that lock does not list it. mise exec installs it.
           install: false
