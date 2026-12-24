@@ -13,6 +13,10 @@ on:
         required: false
         default: true
         type: boolean
+    secrets:
+      AGENT_INSTRUCTIONS_TOKEN:
+        description: 'Reads webgrip/agent-instructions and nothing else. Needed once apm.yml pins that private repository.'
+        required: false
 
 jobs:
   agentstd:
@@ -39,6 +43,17 @@ jobs:
           cache: false
           github_token: ''
 
+      - name: Let git read agent-instructions
+        shell: bash
+        env:
+          AGENT_INSTRUCTIONS_TOKEN: ${{ secrets.AGENT_INSTRUCTIONS_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$AGENT_INSTRUCTIONS_TOKEN" ] || exit 0
+          umask 077
+          printf 'https://token:%s@forgejo.webgrip.dev\n' "$AGENT_INSTRUCTIONS_TOKEN" > "$RUNNER_TEMP/agent-instructions.credentials"
+          git config --global credential.https://forgejo.webgrip.dev.helper "store --file $RUNNER_TEMP/agent-instructions.credentials"
+
       - name: Check the agent files against the agent standard
         shell: bash
         env:
@@ -60,17 +75,18 @@ jobs:
             fi
             base=(--base "refs/remotes/origin/${BASE_REF}")
           fi
-          tag=$(awk '/agent-standards(\.git)?$/ {found = 1; next} found && /ref:/ {print $2; exit}' "$manifest")
+          pin() { awk 'match($0, /agent-(instructions|standards)(\.git)?$/) {source = substr($0, RSTART, RLENGTH); sub(/\.git$/, "", source); next} source && /ref:/ {print source, $2; exit}' "$1"; }
+          read -r source tag <<< "$(pin "$manifest")" || true
           if [ -z "$tag" ]; then
-            tag=$(awk '/agent-standards(\.git)?$/ {found = 1; next} found && /ref:/ {print $2; exit}' apm.yml)
+            read -r source tag <<< "$(pin apm.yml)" || true
           fi
           if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "apm.yml pins no agent-standards release; adopt the standard first (agent-standards docs/adopting.md)." >&2
+            echo "apm.yml pins no agent-instructions release; run agentstd init first." >&2
             exit 1
           fi
-          agentstd=(timeout 600 mise exec uv@0.12.24 -- uvx --from "git+https://forgejo.webgrip.dev/webgrip/agent-standards.git@${tag}#subdirectory=cli" agentstd)
+          agentstd=(timeout 600 mise exec uv@0.12.24 -- uvx --from "git+https://forgejo.webgrip.dev/webgrip/${source}.git@${tag}#subdirectory=cli" agentstd)
           if [ ${#base[@]} -gt 0 ] && ! "${agentstd[@]}" check --help 2>/dev/null | grep -q -- '--base'; then
-            echo "::warning::agent-standards ${tag} predates check --base; this run trusts the pull request's own .agentstd.toml"
+            echo "::warning::${source} ${tag} predates check --base; this run trusts the pull request's own .agentstd.toml"
             base=()
           fi
           if "${agentstd[@]}" check "${base[@]}"; then

@@ -33,7 +33,7 @@ inputs:
     required: false
     default: "renovate"
   package:
-    description: "Released package whose consumers are scheduled when projects is empty: workflows, semantic-release-config, renovate-config or agent-standards; empty takes the calling repository's name"
+    description: "Released package whose consumers are scheduled when projects is empty: workflows, semantic-release-config, renovate-config or agent-instructions; empty takes the calling repository's name"
     required: false
     default: ""
   forgejo-token:
@@ -82,6 +82,9 @@ runs:
           ],
           'agent-standards': [
             { files: ['apm.yml', 'mise.toml'], pattern: /webgrip\/agent-standards\b/ },
+          ],
+          'agent-instructions': [
+            { files: ['apm.yml', 'mise.toml'], pattern: /webgrip\/agent-instructions\b/ },
           ],
         };
 
