@@ -1,7 +1,7 @@
 name: '[Call] CodeRabbit review'
 
 # CodeRabbit reviews no Forgejo pull request, so this job runs its CLI on the pull request's diff
-# and posts the findings as one Forgejo review (agentstd review, agent-standards docs/coderabbit.md).
+# and posts the findings as one Forgejo review (agentstd review, agent-instructions docs/coderabbit.md).
 # Every run counts against the API key's seat: 5 reviews per hour on Essentials. Callers trigger it
 # on opened, ready_for_review and a label, not on every push.
 #
@@ -27,9 +27,14 @@ on:
         default: '0.9.1'
         type: string
       agentstd-ref:
-        description: 'agent-standards tag whose agentstd runs the review.'
+        description: 'Release of agentstd-source whose agentstd runs the review.'
         required: false
         default: 'v0.4.0'
+        type: string
+      agentstd-source:
+        description: 'Repository that holds agentstd: agent-instructions, or agent-standards until it is archived.'
+        required: false
+        default: 'agent-standards'
         type: string
       enabled:
         description: 'Gate the job from inside the reusable workflow; a caller-level if: does not reach flattened jobs.'
@@ -40,6 +45,9 @@ on:
       CODERABBIT_API_KEY:
         description: 'Agentic API key of a seated CodeRabbit user.'
         required: true
+      AGENT_INSTRUCTIONS_TOKEN:
+        description: 'Reads webgrip/agent-instructions and nothing else. Needed when agentstd-source is agent-instructions.'
+        required: false
 
 jobs:
   review:
@@ -71,6 +79,17 @@ jobs:
           curl -fsSL https://cli.coderabbit.ai/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Let git read agent-instructions
+        shell: bash
+        env:
+          AGENT_INSTRUCTIONS_TOKEN: ${{ secrets.AGENT_INSTRUCTIONS_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$AGENT_INSTRUCTIONS_TOKEN" ] || exit 0
+          umask 077
+          printf 'https://token:%s@forgejo.webgrip.dev\n' "$AGENT_INSTRUCTIONS_TOKEN" > "$RUNNER_TEMP/agent-instructions.credentials"
+          git config --global credential.https://forgejo.webgrip.dev.helper "store --file $RUNNER_TEMP/agent-instructions.credentials"
+
       - name: Review the pull request and post the findings
         shell: bash
         env:
@@ -79,8 +98,9 @@ jobs:
           FORGE_TOKEN: ${{ github.token }}
           BLOCKING: ${{ inputs.blocking }}
           AGENTSTD_REF: ${{ inputs.agentstd-ref }}
+          AGENTSTD_SOURCE: ${{ inputs.agentstd-source }}
         run: |
           set -euo pipefail
           flags=()
           if [ "$BLOCKING" = "true" ]; then flags+=(--blocking); fi
-          mise exec uv@0.12.24 -- uvx --from "git+https://forgejo.webgrip.dev/webgrip/agent-standards.git@${AGENTSTD_REF}#subdirectory=cli" agentstd review "${flags[@]}"
+          mise exec uv@0.12.24 -- uvx --from "git+https://forgejo.webgrip.dev/webgrip/${AGENTSTD_SOURCE}.git@${AGENTSTD_REF}#subdirectory=cli" agentstd review "${flags[@]}"

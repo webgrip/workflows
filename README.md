@@ -232,15 +232,19 @@ Runs Go static analysis with `gofmt`, `go vet`, `golangci-lint`, `govulncheck`, 
 Runs Go test suites and uploads coverage and test output artifacts.
 
 #### `agents-check.yml` (Forgejo-only)
-Runs `agentstd check` from [agent-standards](https://forgejo.webgrip.dev/webgrip/agent-standards) at the tag the repository pins in `apm.yml`: generated agent files match `.apm` and `apm.lock.yaml`, `CLAUDE.md` imports nothing, no credential sits in MCP configuration, every hook or MCP command is accounted for, and the session budget holds. On a pull request the tag comes from the base branch's `apm.yml` and the check runs with `--base`, so the pull request cannot pick an older agentstd or loosen its own policy, excludes or allowed hooks. The checkout keeps no credentials, because install can run code from the repository. Non-blocking by default; pass `blocking: true` two weeks after adopting the standard.
+Runs `agentstd check` from agent-instructions, or from agent-standards for a repository that has not moved yet, at the tag the repository pins in `apm.yml`: generated agent files match `.apm` and `apm.lock.yaml`, `CLAUDE.md` imports nothing, no credential sits in MCP configuration, every hook or MCP command is accounted for, and the session budget holds. On a pull request the tag comes from the base branch's `apm.yml` and the check runs with `--base`, so the pull request cannot pick an older agentstd or loosen its own policy, excludes or allowed hooks. The checkout keeps no credentials, because install can run code from the repository. Non-blocking by default; pass `blocking: true` two weeks after adopting the standard.
+
+agent-instructions is private. A repository that pins it passes the token that reads only that repository; homelab-cluster publishes it as a repository secret.
 
 ```yaml
 agents-check:
   uses: webgrip/workflows/.forgejo/workflows/agents-check.yml@<sha> # vX.Y.Z
+  secrets:
+    AGENT_INSTRUCTIONS_TOKEN: ${{ secrets.AGENT_INSTRUCTIONS_TOKEN }}
 ```
 
 #### `coderabbit-review.yml` (Forgejo-only)
-CodeRabbit reviews no Forgejo pull request, so this runs its CLI on the pull request's diff and posts the findings as one Forgejo review through `agentstd review` ([agent-standards docs/coderabbit.md](https://forgejo.webgrip.dev/webgrip/agent-standards/src/branch/main/docs/coderabbit.md)). Every run counts against the API key's seat (5 reviews per hour on Essentials), so trigger it on `opened`, `ready_for_review` and a label rather than on every push. Non-blocking unless the caller passes `blocking: true`. The review settings come from the base branch, and no event value is expanded into the script.
+CodeRabbit reviews no Forgejo pull request, so this runs its CLI on the pull request's diff and posts the findings as one Forgejo review through `agentstd review` (agent-instructions, `docs/coderabbit.md`). Set `agentstd-source: agent-instructions` with its token to run the current release. Every run counts against the API key's seat (5 reviews per hour on Essentials), so trigger it on `opened`, `ready_for_review` and a label rather than on every push. Non-blocking unless the caller passes `blocking: true`. The review settings come from the base branch, and no event value is expanded into the script.
 
 ```yaml
 on:
@@ -864,6 +868,7 @@ references the package. The package is the calling repository's name unless `pac
 | `workflows` | `.forgejo/workflows/*.y(a)ml`, `.github/workflows/*.y(a)ml` | `webgrip/workflows/.forgejo/(workflows\|composite-actions)/…@` (or `.github/`) |
 | `semantic-release-config` | `package.json`, then the workflow files and `mise.toml` | `"@webgrip/semantic-release-config":`, or the image `harbor.webgrip.dev/webgrip/semantic-release:` |
 | `renovate-config` | `renovate.json(5)`, `.renovaterc(.json/.json5)`, `.forgejo/renovate.json`, `.github/renovate.json` | `local>webgrip/renovate-config` or `webgrip/renovate-config` |
+| `agent-instructions` | `apm.yml`, `mise.toml` | `webgrip/agent-instructions` |
 | `agent-standards` | `apm.yml`, `mise.toml` | `webgrip/agent-standards` |
 
 The patterns follow the repo-config inventory in homelab-cluster, but the action does not call
