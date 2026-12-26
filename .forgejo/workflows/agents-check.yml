@@ -15,7 +15,7 @@ on:
         type: boolean
     secrets:
       AGENT_INSTRUCTIONS_TOKEN:
-        description: 'Reads webgrip/agent-instructions and nothing else. Needed once apm.yml pins that private repository.'
+        description: 'Reads webgrip/agent-instructions and nothing else. Needed because apm.yml pins that private repository.'
         required: false
 
 jobs:
@@ -75,18 +75,18 @@ jobs:
             fi
             base=(--base "refs/remotes/origin/${BASE_REF}")
           fi
-          pin() { awk 'match($0, /agent-(instructions|standards)(\.git)?$/) {source = substr($0, RSTART, RLENGTH); sub(/\.git$/, "", source); next} source && /ref:/ {print source, $2; exit}' "$1"; }
-          read -r source tag <<< "$(pin "$manifest")" || true
+          agent_instructions_tag() { awk '/agent-instructions(\.git)?$/ {found = 1; next} found && /ref:/ {print $2; exit}' "$1"; }
+          tag="$(agent_instructions_tag "$manifest")"
           if [ -z "$tag" ]; then
-            read -r source tag <<< "$(pin apm.yml)" || true
+            tag="$(agent_instructions_tag apm.yml)"
           fi
           if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "apm.yml pins no agent-instructions release; run agentstd init first." >&2
             exit 1
           fi
-          agentstd=(timeout 600 mise exec uv@0.12.24 -- uvx --from "git+https://forgejo.webgrip.dev/webgrip/${source}.git@${tag}#subdirectory=cli" agentstd)
+          agentstd=(timeout 600 mise exec uv@0.12.24 -- uvx --from "git+https://forgejo.webgrip.dev/webgrip/agent-instructions.git@${tag}#subdirectory=cli" agentstd)
           if [ ${#base[@]} -gt 0 ] && ! "${agentstd[@]}" check --help 2>/dev/null | grep -q -- '--base'; then
-            echo "::warning::${source} ${tag} predates check --base; this run trusts the pull request's own .agentstd.toml"
+            echo "::warning::agent-instructions ${tag} predates check --base; this run trusts the pull request's own .agentstd.toml"
             base=()
           fi
           if "${agentstd[@]}" check "${base[@]}"; then
