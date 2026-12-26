@@ -422,8 +422,14 @@ deploy-staging:
 #### `lighthouse-budgets.yml`
 Enforces the consumer's `lighthouserc.json` budgets in a Chrome-equipped sibling container
 (`docker cp`, never bind mounts — they resolve on the host daemon and audit an empty
-directory). `extra-cp` carries anything `startServerCommand` needs (e.g. `scripts`);
-`lhci-version` keeps CI on the same scorer as `just lhci`.
+directory). `extra-cp` carries anything `startServerCommand` needs (e.g. `scripts`).
+
+After the site's own budgets, the same pages are measured again as a phone and held to one speed
+floor for every site: LCP 2.5 s, CLS 0.1, TBT 200 ms, 100 KB of script, 100 KB of fonts and 1 MB in
+total, each judged on the median run. A site can be stricter in its own `lighthouserc.json`, not
+looser. `speed-floor` is `error` by default; `warn` reports without failing and `off` skips it.
+`speed-floor-runs` (default 3) sets the runs per page. TBT stands in for INP, which a lab run
+cannot measure.
 
 #### `axe-scan.yml`
 The real axe-core rule set over the built pages (Lighthouse's accessibility score is a
