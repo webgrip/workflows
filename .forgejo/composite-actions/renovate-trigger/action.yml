@@ -80,9 +80,6 @@ runs:
           'renovate-config': [
             { files: RENOVATE_FILES, pattern: /(?:local>)?webgrip\/renovate-config\b/ },
           ],
-          'agent-standards': [
-            { files: ['apm.yml', 'mise.toml'], pattern: /webgrip\/agent-standards\b/ },
-          ],
           'agent-instructions': [
             { files: ['apm.yml', 'mise.toml'], pattern: /webgrip\/agent-instructions\b/ },
           ],
