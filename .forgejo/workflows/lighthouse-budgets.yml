@@ -54,7 +54,7 @@ on:
         # renovate: datasource=docker depName=harbor.webgrip.dev/webgrip/static-site-ci-runner
         default: 'harbor.webgrip.dev/webgrip/static-site-ci-runner:0.1.0'
       speed-floor:
-        description: 'Shared mobile speed floor for every page in lighthouserc.json: error fails the job (blocking time only warns), warn only reports, off skips it'
+        description: 'Shared mobile speed floor for every page in lighthouserc.json: error fails the job, warn only reports, off skips it'
         type: string
         required: false
         default: 'error'
@@ -139,12 +139,14 @@ jobs:
           set -euo pipefail
           name="lhci-${GITHUB_RUN_ID:-local}"
           floor="$(mktemp)"
-          node > "${floor}" <<'JS'
+          write_floor() {
+          CPU_WAIT_PERCENT="$1" node > "${floor}" <<'JS'
           const { readFileSync } = require('node:fs');
           const { collect } = JSON.parse(readFileSync('lighthouserc.json', 'utf8')).ci;
           const level = process.env.FLOOR_LEVEL;
           if (!['error', 'warn'].includes(level)) throw new Error(`speed-floor must be error, warn or off, not ${level}`);
           const { preset, formFactor, screenEmulation, throttling, throttlingMethod, onlyCategories, onlyAudits, skipAudits, ...settings } = collect.settings ?? {};
+          const timingLevel = Number(process.env.CPU_WAIT_PERCENT) >= 50 ? 'warn' : level;
           const atMost = (maxNumericValue) => [level, { maxNumericValue, aggregationMethod: 'median-run' }];
           const kilobytes = (count) => atMost(count * 1024);
           console.log(JSON.stringify({
@@ -152,21 +154,36 @@ jobs:
               collect: { ...collect, numberOfRuns: Number(process.env.FLOOR_RUNS), settings },
               assert: {
                 assertions: {
-                  'largest-contentful-paint': atMost(2500),
+                  'largest-contentful-paint': [timingLevel, { maxNumericValue: 2500, aggregationMethod: 'median-run' }],
                   'cumulative-layout-shift': atMost(0.1),
-                  'total-blocking-time': ['warn', { maxNumericValue: 200, aggregationMethod: 'optimistic' }],
+                  'total-blocking-time': [timingLevel, { maxNumericValue: 200, aggregationMethod: 'optimistic' }],
                   'resource-summary:script:size': kilobytes(100),
                   'resource-summary:font:size': kilobytes(100),
                   'resource-summary:total:size': kilobytes(1024),
                 },
               },
-              upload: { target: 'filesystem', outputDir: './lhci-floor-report' },
             },
           }));
           JS
           docker cp "${floor}" "${name}:/repo/speed-floor.json"
           docker exec -u 0 "${name}" chmod 644 /repo/speed-floor.json
-          docker exec -w /repo "${name}" bash -c "lhci autorun --config=speed-floor.json"
+          }
+          cpu_wait_microseconds() {
+            docker exec "${name}" sed -n 's/^some .*total=//p' /proc/pressure/cpu 2>/dev/null || true
+          }
+
+          write_floor ''
+          waited_before="$(cpu_wait_microseconds)"
+          started="${EPOCHREALTIME/[.,]/}"
+          docker exec -w /repo "${name}" bash -c "lhci collect --config=speed-floor.json"
+          waited_after="$(cpu_wait_microseconds)"
+          percent=''
+          if [ -n "${waited_before}" ] && [ -n "${waited_after}" ]; then
+            percent="$(( (waited_after - waited_before) * 100 / (${EPOCHREALTIME/[.,]/} - started) ))"
+          fi
+          echo "Work waited for the processor ${percent:-an unknown number of} percent of the time; from 50 the load times only warn."
+          write_floor "${percent}"
+          docker exec -w /repo "${name}" bash -c "lhci assert --config=speed-floor.json"
 
       - name: Clean up Lighthouse container
         if: always()
