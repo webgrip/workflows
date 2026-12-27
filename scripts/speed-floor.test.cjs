@@ -48,10 +48,10 @@ test('fails or warns on the median largest contentful paint above 2.5 seconds', 
   }
 });
 
-test('judges blocking time on the best run, so one stall on a busy runner fails nobody', () => {
+test('only warns about blocking time, because a busy runner raises it in every run', () => {
   const { assertions } = JSON.parse(floorFor({}).stdout).ci.assert;
   assert.deepEqual(assertions['total-blocking-time'], [
-    'error',
+    'warn',
     { maxNumericValue: 200, aggregationMethod: 'optimistic' },
   ]);
 });
