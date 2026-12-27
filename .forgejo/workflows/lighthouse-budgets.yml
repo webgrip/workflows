@@ -53,6 +53,16 @@ on:
         required: false
         # renovate: datasource=docker depName=harbor.webgrip.dev/webgrip/static-site-ci-runner
         default: 'harbor.webgrip.dev/webgrip/static-site-ci-runner:0.1.0'
+      speed-floor:
+        description: 'Shared mobile speed floor for every page in lighthouserc.json: error fails the job, warn only reports, off skips it'
+        type: string
+        required: false
+        default: 'error'
+      speed-floor-runs:
+        description: 'Lighthouse runs per page for the speed floor; the median run is judged'
+        type: number
+        required: false
+        default: 3
       enabled:
         description: 'Gate the job from INSIDE the reusable (Forgejo v15 flattening drops caller if-conditions on uses jobs)'
         type: boolean
@@ -117,6 +127,46 @@ jobs:
           done <<< "${EXTRA_CP}"
           # lhci comes from the image (locked lockfile, ADR-0005) — nothing installs here.
           docker exec -w /repo "${name}" bash -c "lhci autorun"
+
+      - name: Check the shared mobile speed floor
+        if: ${{ !cancelled() && inputs.speed-floor != 'off' }}
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          FLOOR_LEVEL: ${{ inputs.speed-floor }}
+          FLOOR_RUNS: ${{ inputs.speed-floor-runs }}
+        run: |
+          set -euo pipefail
+          name="lhci-${GITHUB_RUN_ID:-local}"
+          floor="$(mktemp)"
+          node > "${floor}" <<'JS'
+          const { readFileSync } = require('node:fs');
+          const { collect } = JSON.parse(readFileSync('lighthouserc.json', 'utf8')).ci;
+          const level = process.env.FLOOR_LEVEL;
+          if (!['error', 'warn'].includes(level)) throw new Error(`speed-floor must be error, warn or off, not ${level}`);
+          const { preset, formFactor, screenEmulation, throttling, throttlingMethod, onlyCategories, onlyAudits, skipAudits, ...settings } = collect.settings ?? {};
+          const atMost = (maxNumericValue) => [level, { maxNumericValue, aggregationMethod: 'median-run' }];
+          const kilobytes = (count) => atMost(count * 1024);
+          console.log(JSON.stringify({
+            ci: {
+              collect: { ...collect, numberOfRuns: Number(process.env.FLOOR_RUNS), settings },
+              assert: {
+                assertions: {
+                  'largest-contentful-paint': atMost(2500),
+                  'cumulative-layout-shift': atMost(0.1),
+                  'total-blocking-time': atMost(200),
+                  'resource-summary:script:size': kilobytes(100),
+                  'resource-summary:font:size': kilobytes(100),
+                  'resource-summary:total:size': kilobytes(1024),
+                },
+              },
+              upload: { target: 'filesystem', outputDir: './lhci-floor-report' },
+            },
+          }));
+          JS
+          docker cp "${floor}" "${name}:/repo/speed-floor.json"
+          docker exec -u 0 "${name}" chmod 644 /repo/speed-floor.json
+          docker exec -w /repo "${name}" bash -c "lhci autorun --config=speed-floor.json"
 
       - name: Clean up Lighthouse container
         if: always()

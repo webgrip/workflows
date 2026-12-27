@@ -3,7 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const LIBRARY_TREES = ['.forgejo', '.github'];
-const SELF_CI_WORKFLOWS = new Set(['.forgejo/workflows/on_source_change.yml', '.forgejo/workflows/on_docs_change.yml']);
+const SELF_CI_WORKFLOWS = new Set([
+  '.forgejo/workflows/on_agents_change.yml',
+  '.forgejo/workflows/on_docs_change.yml',
+  '.forgejo/workflows/on_source_change.yml',
+]);
 const SOURCE_REF = 'main';
 const RELEASE_TAG = /^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 const INTERNAL_REF = /((?:https?:\/\/[^\s/'"]+\/)?webgrip\/workflows\/\.(?:forgejo|github)\/[^\s@'"]+)@([^\s'"#]+)/g;
