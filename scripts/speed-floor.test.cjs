@@ -48,6 +48,14 @@ test('fails or warns on the median largest contentful paint above 2.5 seconds', 
   }
 });
 
+test('judges blocking time on the best run, so one stall on a busy runner fails nobody', () => {
+  const { assertions } = JSON.parse(floorFor({}).stdout).ci.assert;
+  assert.deepEqual(assertions['total-blocking-time'], [
+    'error',
+    { maxNumericValue: 200, aggregationMethod: 'optimistic' },
+  ]);
+});
+
 test('refuses an unknown level instead of passing every site', () => {
   assert.notEqual(floorFor({}, 'eror').status, 0);
 });

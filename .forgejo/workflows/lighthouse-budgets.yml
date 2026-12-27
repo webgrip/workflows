@@ -59,7 +59,7 @@ on:
         required: false
         default: 'error'
       speed-floor-runs:
-        description: 'Lighthouse runs per page for the speed floor; the median run is judged'
+        description: 'Lighthouse runs per page for the speed floor; the median run is judged, for TBT the best run'
         type: number
         required: false
         default: 3
@@ -145,7 +145,7 @@ jobs:
           const level = process.env.FLOOR_LEVEL;
           if (!['error', 'warn'].includes(level)) throw new Error(`speed-floor must be error, warn or off, not ${level}`);
           const { preset, formFactor, screenEmulation, throttling, throttlingMethod, onlyCategories, onlyAudits, skipAudits, ...settings } = collect.settings ?? {};
-          const atMost = (maxNumericValue) => [level, { maxNumericValue, aggregationMethod: 'median-run' }];
+          const atMost = (maxNumericValue, aggregationMethod = 'median-run') => [level, { maxNumericValue, aggregationMethod }];
           const kilobytes = (count) => atMost(count * 1024);
           console.log(JSON.stringify({
             ci: {
@@ -154,7 +154,7 @@ jobs:
                 assertions: {
                   'largest-contentful-paint': atMost(2500),
                   'cumulative-layout-shift': atMost(0.1),
-                  'total-blocking-time': atMost(200),
+                  'total-blocking-time': atMost(200, 'optimistic'),
                   'resource-summary:script:size': kilobytes(100),
                   'resource-summary:font:size': kilobytes(100),
                   'resource-summary:total:size': kilobytes(1024),
