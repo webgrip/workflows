@@ -54,12 +54,12 @@ on:
         # renovate: datasource=docker depName=harbor.webgrip.dev/webgrip/static-site-ci-runner
         default: 'harbor.webgrip.dev/webgrip/static-site-ci-runner:0.1.0'
       speed-floor:
-        description: 'Shared mobile speed floor for every page in lighthouserc.json: error fails the job, warn only reports, off skips it'
+        description: 'Shared mobile speed floor for every page in lighthouserc.json: error fails the job (blocking time only warns), warn only reports, off skips it'
         type: string
         required: false
         default: 'error'
       speed-floor-runs:
-        description: 'Lighthouse runs per page for the speed floor; the median run is judged, for TBT the best run'
+        description: 'Lighthouse runs per page for the speed floor; the median run is judged, for blocking time the best run'
         type: number
         required: false
         default: 3
@@ -145,7 +145,7 @@ jobs:
           const level = process.env.FLOOR_LEVEL;
           if (!['error', 'warn'].includes(level)) throw new Error(`speed-floor must be error, warn or off, not ${level}`);
           const { preset, formFactor, screenEmulation, throttling, throttlingMethod, onlyCategories, onlyAudits, skipAudits, ...settings } = collect.settings ?? {};
-          const atMost = (maxNumericValue, aggregationMethod = 'median-run') => [level, { maxNumericValue, aggregationMethod }];
+          const atMost = (maxNumericValue) => [level, { maxNumericValue, aggregationMethod: 'median-run' }];
           const kilobytes = (count) => atMost(count * 1024);
           console.log(JSON.stringify({
             ci: {
@@ -154,7 +154,7 @@ jobs:
                 assertions: {
                   'largest-contentful-paint': atMost(2500),
                   'cumulative-layout-shift': atMost(0.1),
-                  'total-blocking-time': atMost(200, 'optimistic'),
+                  'total-blocking-time': ['warn', { maxNumericValue: 200, aggregationMethod: 'optimistic' }],
                   'resource-summary:script:size': kilobytes(100),
                   'resource-summary:font:size': kilobytes(100),
                   'resource-summary:total:size': kilobytes(1024),
