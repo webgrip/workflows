@@ -166,14 +166,11 @@ const CONSUMERS = {
   'webgrip/extends-renovate-config-json5': {
     '.renovaterc.json5': "{ extends: ['webgrip/renovate-config'] }",
   },
-  'webgrip/installs-agent-standards': {
-    'apm.yml': 'dependencies:\n  - git: https://forgejo.webgrip.dev/webgrip/agent-standards.git\n    ref: v0.5.2\n',
-  },
   'webgrip/installs-agent-instructions': {
     'apm.yml': 'dependencies:\n  - git: https://forgejo.webgrip.dev/webgrip/agent-instructions.git\n    path: collections/core\n    ref: v0.2.0\n',
   },
   'webgrip/runs-agentstd': {
-    'mise.toml': "run = \"uvx --from 'git+https://forgejo.webgrip.dev/webgrip/agent-standards.git@v0.5.2#subdirectory=cli' agentstd check\"\n",
+    'mise.toml': "run = \"uvx --from 'git+https://forgejo.webgrip.dev/webgrip/agent-instructions.git@v0.5.2#subdirectory=cli' agentstd check\"\n",
   },
   'webgrip/uses-nothing': {
     '.forgejo/workflows/ci.yml': 'jobs:\n  test:\n    runs-on: docker\n    steps:\n      - run: npm test\n',
@@ -185,13 +182,13 @@ const CONSUMERS = {
     '.forgejo/workflows/on_source_change.yml': '      - uses: webgrip/workflows/.forgejo/composite-actions/semantic-release@main\n',
     'package.json': '{ "devDependencies": { "@webgrip/semantic-release-config": "2.5.0" } }',
     'renovate.json': '{ "extends": ["local>webgrip/renovate-config"] }',
-    'apm.yml': 'dependencies:\n  - git: https://forgejo.webgrip.dev/webgrip/agent-standards.git\n',
+    'apm.yml': 'dependencies:\n  - git: https://forgejo.webgrip.dev/webgrip/agent-instructions.git\n',
   },
   'webgrip/semantic-release-config': {
     'package.json': '{ "name": "@webgrip/semantic-release-config" }',
   },
-  'webgrip/agent-standards': {
-    'mise.toml': "run = \"uvx --from 'git+https://forgejo.webgrip.dev/webgrip/agent-standards.git@v0.5.2#subdirectory=cli' agentstd\"\n",
+  'webgrip/agent-instructions': {
+    'mise.toml': "run = \"uvx --from 'git+https://forgejo.webgrip.dev/webgrip/agent-instructions.git@v0.5.2#subdirectory=cli' agentstd\"\n",
   },
 };
 
@@ -199,8 +196,7 @@ const EXPECTED_CONSUMERS = {
   workflows: ['webgrip/calls-a-workflow', 'webgrip/calls-a-composite'],
   'semantic-release-config': ['webgrip/pins-the-config', 'webgrip/runs-the-image', 'webgrip/pins-the-image-in-mise', 'webgrip/workflows'],
   'renovate-config': ['webgrip/extends-renovate-config', 'webgrip/extends-renovate-config-json5', 'webgrip/workflows'],
-  'agent-standards': ['webgrip/installs-agent-standards', 'webgrip/runs-agentstd', 'webgrip/workflows'],
-  'agent-instructions': ['webgrip/installs-agent-instructions'],
+  'agent-instructions': ['webgrip/installs-agent-instructions', 'webgrip/runs-agentstd', 'webgrip/workflows'],
 };
 
 function consumerForge(options = {}) {
@@ -226,12 +222,12 @@ for (const [releasedPackage, consumers] of Object.entries(EXPECTED_CONSUMERS)) {
 test('the package input overrides the calling repository and the package repository is never its own consumer', async () => {
   const forge = await consumerForge();
   const run = await runStep(
-    { ...inputDefaults(), token: 'hook-token', 'operator-url': forge.url, package: 'agent-standards' },
+    { ...inputDefaults(), token: 'hook-token', 'operator-url': forge.url, package: 'agent-instructions' },
     { serverUrl: forge.url, repository: 'webgrip/workflows' },
   );
   await forge.close();
   assert.equal(run.status, 0, run.log);
-  assert.deepEqual(schedules(forge.requests).map(call => call.query.project), ['webgrip/installs-agent-standards', 'webgrip/runs-agentstd']);
+  assert.deepEqual(schedules(forge.requests).map(call => call.query.project), ['webgrip/installs-agent-instructions', 'webgrip/runs-agentstd']);
 });
 
 test('the summary names the file that made each repository a consumer', async () => {
@@ -241,7 +237,7 @@ test('the summary names the file that made each repository a consumer', async ()
   assert.match(run.summary, /### Renovate scheduled on the consumers of workflows/);
   assert.match(run.summary, /\| webgrip\/calls-a-workflow \| `\.forgejo\/workflows\/ci\.yml` uses workflows \| scheduled \|/);
   assert.match(run.summary, /\| webgrip\/calls-a-composite \| `\.github\/workflows\/release\.yaml` uses workflows \| scheduled \|/);
-  assert.match(run.log, /2 of 13 renovate repositories consume workflows/);
+  assert.match(run.log, /2 of 12 renovate repositories consume workflows/);
 });
 
 test('without projects only the organisation repositories carrying the topic are read, across pages, except itself', async () => {

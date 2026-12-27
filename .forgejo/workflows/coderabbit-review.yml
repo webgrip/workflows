@@ -29,12 +29,12 @@ on:
       agentstd-ref:
         description: 'Release of agentstd-source whose agentstd runs the review.'
         required: false
-        default: 'v0.4.0'
+        default: 'v0.10.0'
         type: string
       agentstd-source:
-        description: 'Repository that holds agentstd: agent-instructions, or agent-standards until it is archived.'
+        description: 'Repository that holds agentstd.'
         required: false
-        default: 'agent-standards'
+        default: 'agent-instructions'
         type: string
       enabled:
         description: 'Gate the job from inside the reusable workflow; a caller-level if: does not reach flattened jobs.'
@@ -46,7 +46,7 @@ on:
         description: 'Agentic API key of a seated CodeRabbit user.'
         required: true
       AGENT_INSTRUCTIONS_TOKEN:
-        description: 'Reads webgrip/agent-instructions and nothing else. Needed when agentstd-source is agent-instructions.'
+        description: 'Reads webgrip/agent-instructions and nothing else. Needed while agentstd-source is that private repository.'
         required: false
 
 jobs:
