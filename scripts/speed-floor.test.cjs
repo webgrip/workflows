@@ -10,14 +10,14 @@ const { test } = require('node:test');
 const workflow = readFileSync(join(__dirname, '../.forgejo/workflows/lighthouse-budgets.yml'), 'utf8');
 const generator = workflow.match(/<<'JS'\n([\s\S]*?)\n\s*JS\n/)[1];
 
-function floorFor(collect, level = 'error', cpuWaitPercent = '') {
+function floorFor(collect, level = 'error', cpuWaitPercent = '', page = '') {
   const cwd = mkdtempSync(join(tmpdir(), 'speed-floor-'));
   writeFileSync(join(cwd, 'lighthouserc.json'), JSON.stringify({ ci: { collect } }));
   return spawnSync(process.execPath, ['-'], {
     cwd,
     input: generator,
     encoding: 'utf8',
-    env: { ...process.env, FLOOR_LEVEL: level, FLOOR_RUNS: '3', CPU_WAIT_PERCENT: cpuWaitPercent },
+    env: { ...process.env, FLOOR_LEVEL: level, FLOOR_RUNS: '3', CPU_WAIT_PERCENT: cpuWaitPercent, PAGE: page },
   });
 }
 
@@ -36,6 +36,12 @@ test('measures the pages of the site as a phone, whatever the site itself emulat
     numberOfRuns: 3,
     settings: { chromeFlags: '--no-sandbox' },
   });
+});
+
+test('measures one page at a time when a page is given', () => {
+  const url = ['http://localhost/index.html', 'http://localhost/about.html'];
+  const { collect } = JSON.parse(floorFor({ url }, 'error', '', url[1]).stdout).ci;
+  assert.deepEqual(collect.url, [url[1]]);
 });
 
 test('fails or warns on the median largest contentful paint above 2.5 seconds', () => {
