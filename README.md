@@ -427,9 +427,9 @@ directory). `extra-cp` carries anything `startServerCommand` needs (e.g. `script
 
 After the site's own budgets, the same pages are measured again as a phone and held to one speed
 floor for every site: LCP 2.5 s, CLS 0.1, TBT 200 ms, 100 KB of script, 100 KB of fonts and 1 MB in
-total, each judged on the median run. TBT only warns, on the best run: it measures the processor,
-and a full runner raised it in all three runs of pages that measure 0 ms elsewhere. The script limit
-still fails a page that ships too much. A site can be stricter in its own `lighthouserc.json`, not
+total, each judged on the median run. LCP and TBT depend on the processor. When work waited for it
+half of the measuring time or more (`/proc/pressure/cpu`), those two only warn; the log prints the
+share. TBT is judged on the best run. A site can be stricter in its own `lighthouserc.json`, not
 looser. `speed-floor` is `error` by default; `warn` reports without failing and `off` skips it.
 `speed-floor-runs` (default 3) sets the runs per page. TBT stands in for INP, which a lab run cannot
 measure.
