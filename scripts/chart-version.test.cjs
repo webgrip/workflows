@@ -38,7 +38,7 @@ function helmCallsOf(step) {
   const calls = path.join(bin, 'calls');
   fs.writeFileSync(
     path.join(bin, 'helm'),
-    `#!/bin/sh\necho "$*" >> "${calls}"\n[ "$1" = show ] && exit 1\nexit 0\n`,
+    `#!/bin/sh\necho "$*" >> "${calls}"\n[ "$1" = registry ] && cat > /dev/null\n[ "$1" = show ] && exit 1\nexit 0\n`,
     { mode: 0o755 },
   );
   const env = Object.fromEntries(Object.entries(step.env).map(([name, value]) => [name, substituteInputs(String(value))]));
