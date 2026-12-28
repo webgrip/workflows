@@ -140,7 +140,7 @@ jobs:
           name="lhci-${GITHUB_RUN_ID:-local}"
           floor="$(mktemp)"
           write_floor() {
-          CPU_WAIT_PERCENT="$1" node > "${floor}" <<'JS'
+          PAGE="$1" CPU_WAIT_PERCENT="$2" node > "${floor}" <<'JS'
           const { readFileSync } = require('node:fs');
           const { collect } = JSON.parse(readFileSync('lighthouserc.json', 'utf8')).ci;
           const level = process.env.FLOOR_LEVEL;
@@ -151,7 +151,7 @@ jobs:
           const kilobytes = (count) => atMost(count * 1024);
           console.log(JSON.stringify({
             ci: {
-              collect: { ...collect, numberOfRuns: Number(process.env.FLOOR_RUNS), settings },
+              collect: { ...collect, ...(process.env.PAGE && { url: [process.env.PAGE] }), numberOfRuns: Number(process.env.FLOOR_RUNS), settings },
               assert: {
                 assertions: {
                   'largest-contentful-paint': [timingLevel, { maxNumericValue: 2500, aggregationMethod: 'median-run' }],
@@ -172,18 +172,22 @@ jobs:
             docker exec "${name}" sed -n 's/^some .*total=//p' /proc/pressure/cpu 2>/dev/null || true
           }
 
-          write_floor ''
-          waited_before="$(cpu_wait_microseconds)"
-          started="${EPOCHREALTIME/[.,]/}"
-          docker exec -w /repo "${name}" bash -c "lhci collect --config=speed-floor.json"
-          waited_after="$(cpu_wait_microseconds)"
-          percent=''
-          if [ -n "${waited_before}" ] && [ -n "${waited_after}" ]; then
-            percent="$(( (waited_after - waited_before) * 100 / (${EPOCHREALTIME/[.,]/} - started) ))"
-          fi
-          echo "Work waited for the processor ${percent:-an unknown number of} percent of the time; from 50 the load times only warn."
-          write_floor "${percent}"
-          docker exec -w /repo "${name}" bash -c "lhci assert --config=speed-floor.json"
+          status=0
+          while IFS= read -r page; do
+            write_floor "${page}" ''
+            waited_before="$(cpu_wait_microseconds)"
+            started="${EPOCHREALTIME/[.,]/}"
+            docker exec -w /repo "${name}" bash -c "lhci collect --config=speed-floor.json" < /dev/null
+            waited_after="$(cpu_wait_microseconds)"
+            percent=''
+            if [ -n "${waited_before}" ] && [ -n "${waited_after}" ]; then
+              percent="$(( (waited_after - waited_before) * 100 / (${EPOCHREALTIME/[.,]/} - started) ))"
+            fi
+            echo "${page:-All pages}: work waited for the processor ${percent:-an unknown number of} percent of the time; from 50 the load times only warn."
+            write_floor "${page}" "${percent}"
+            docker exec -w /repo "${name}" bash -c "lhci assert --config=speed-floor.json" < /dev/null || status=1
+          done <<< "$(node -p "[JSON.parse(require('node:fs').readFileSync('lighthouserc.json', 'utf8')).ci.collect.url ?? ''].flat().join('\\n')")"
+          exit "${status}"
 
       - name: Clean up Lighthouse container
         if: always()
