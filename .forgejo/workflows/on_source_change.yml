@@ -45,6 +45,7 @@ jobs:
           scripts/semantic-release-wrapper.test.cjs
           scripts/toolchain-probe.test.cjs
           scripts/chart-version.test.cjs
+          scripts/cloudflare-staging.test.cjs
           scripts/internal-refs.test.cjs
           scripts/renovate-trigger.test.cjs
           scripts/speed-floor.test.cjs

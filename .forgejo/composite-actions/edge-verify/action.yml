@@ -1,9 +1,9 @@
 name: "[Action] Verify a site on the live edge"
 description: >-
   Waits until an origin answers its probe path, then asserts that every smoke path answers 200,
-  that the not-found path answers 404, and, when asked, that every rule in the consumer's
-  public/_redirects answers its status. Each request retries, because an edge can take a minute
-  to serve a new deploy or version.
+  that the not-found path answers 404, and, when asked, that search engines may or may not index
+  the origin and that every rule in the consumer's public/_redirects answers its status. Each
+  request retries, because an edge can take a minute to serve a new deploy or version.
 
 inputs:
   origin:
@@ -29,6 +29,12 @@ inputs:
     description: "'true' checks every public/_redirects rule against the origin"
     required: false
     default: "false"
+  indexing:
+    description: >-
+      'noindex' fails unless the probe path answers with an X-Robots-Tag that holds noindex,
+      'index' fails when it does; empty skips it
+    required: false
+    default: ""
   working-directory:
     description: "Directory holding public/_redirects"
     required: false
@@ -47,6 +53,7 @@ runs:
         SMOKE_PATHS: ${{ inputs.smoke-paths }}
         NOT_FOUND_PATH: ${{ inputs.not-found-path }}
         CHECK_REDIRECTS: ${{ inputs.check-redirects }}
+        INDEXING: ${{ inputs.indexing }}
       run: |
         set -euo pipefail
 
@@ -76,6 +83,22 @@ runs:
 
         if [ -n "${NOT_FOUND_PATH}" ]; then
           answers "${NOT_FOUND_PATH}" 404 || { echo "FAIL: soft-404, the error page is not served with 404"; exit 1; }
+        fi
+
+        indexing() {
+          local headers
+          headers="$(curl -s -o /dev/null -D - --max-time 15 "${ORIGIN}${PROBE}")" || { echo unreachable; return; }
+          grep -qi '^x-robots-tag:.*noindex' <<< "${headers}" && echo noindex || echo index
+        }
+
+        if [ -n "${INDEXING}" ]; then
+          for attempt in $(seq 1 6); do
+            found="$(indexing)"
+            [ "${found}" = "${INDEXING}" ] && break
+            [ "${attempt}" = "6" ] || sleep 10
+          done
+          echo "${PROBE} -> ${found} (expected ${INDEXING}, attempt ${attempt}/6)"
+          [ "${found}" = "${INDEXING}" ] || { echo "FAIL: X-Robots-Tag on ${PROBE} says ${found}, expected ${INDEXING}"; exit 1; }
         fi
 
         if [ "${CHECK_REDIRECTS}" = "true" ]; then
