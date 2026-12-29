@@ -375,6 +375,10 @@ jobs:
             echo "${VERSION_TAG} was staged before, nothing to do" >> "$GITHUB_STEP_SUMMARY"
           elif grep -qF "No deployable version found with tag \"${VERSION_TAG}\"" lookup.log; then
             echo "staged=false" >> "$GITHUB_OUTPUT"
+          elif grep -qF '[code: 10007]' lookup.log; then
+            echo "staged=false" >> "$GITHUB_OUTPUT"
+            echo "live=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::the production Worker does not exist yet, so ${VERSION_TAG} is staged but cannot be promoted. Publish the site once with environment: production."
           else
             echo "::error::could not tell whether ${VERSION_TAG} was staged before"
             exit 1
@@ -411,7 +415,7 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
 
       - name: Upload the same build for production
-        if: steps.release.outputs.staged == 'false'
+        if: steps.release.outputs.staged == 'false' && steps.release.outputs.live != 'false'
         shell: bash
         working-directory: ${{ inputs.working-directory }}
         env:

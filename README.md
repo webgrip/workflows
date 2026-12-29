@@ -380,8 +380,9 @@ What a site needs for it:
 - A staging Worker with its own hostname in wrangler.toml, and a `public/_headers` rule on that
   hostname that sends `X-Robots-Tag: noindex`. Staging fails without the header and promote fails
   with it, unless `edge-probe-expect` is not 200.
-- A production Worker that exists. Cloudflare takes no version for a Worker that was never deployed,
-  so publish a new site once with `environment: production`.
+- A first `environment: production` run before the first promote. Cloudflare takes no version for a
+  Worker that was never deployed, so until then a release of a new site is staged, with a warning,
+  and there is nothing to promote.
 - A promote within the newest 100 versions of the Worker, previews included: wrangler finds no tag
   beyond them.
 

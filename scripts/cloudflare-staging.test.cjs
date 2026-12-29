@@ -73,6 +73,17 @@ test('a release without an uploaded version still has to be staged', () => {
   assert.deepEqual(result.outputs, ['staged=false']);
 });
 
+test('a site that was never live is staged, and nothing is uploaded to the Worker it does not have', () => {
+  const result = lookUp({ wranglerExits: 1, wranglerSays: 'Not here [code: 10007]' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.outputs, ['staged=false', 'live=false']);
+  assert.match(result.stdout, /::warning::/);
+  assert.equal(
+    stepNamed('cfstaging', 'Upload the same build for production').if,
+    "steps.release.outputs.staged == 'false' && steps.release.outputs.live != 'false'",
+  );
+});
+
 test('a lookup that fails for another reason stops the job', () => {
   const result = lookUp({ wranglerExits: 1, wranglerSays: 'Authentication error' });
   assert.notEqual(result.status, 0);
@@ -112,7 +123,6 @@ test('a staged release is left alone when its job runs again', () => {
     'Build',
     'Deploy to the staging Worker',
     'Verify staging',
-    'Upload the same build for production',
   ]) {
     assert.equal(stepNamed('cfstaging', name).if, "steps.release.outputs.staged == 'false'", name);
   }
