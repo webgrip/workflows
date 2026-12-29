@@ -372,7 +372,8 @@ Pass `environment` as a literal; ref routing happens inside against `production-
   does not change. A release that already has a version is left alone, so a re-run is safe.
 - `environment: promote` deploys the version tagged `version-tag` to production, applies that
   release's routes and preview URL setting (`wrangler triggers deploy`), and verifies `apex-url`.
-  Promoting an older tag is the rollback.
+  Promoting an older tag is the rollback. The `pick-release` composite action turns the tag of a
+  `workflow_dispatch` input, or no tag at all, into the release to promote.
 
 What a site needs for it:
 
@@ -431,6 +432,27 @@ stage:
     enabled: ${{ needs.release.outputs.tag != '' }}
     version-tag: ${{ needs.release.outputs.tag }}
     staging-url: 'https://staging.webgrip.nl'
+    apex-url: 'https://webgrip.nl'
+  secrets:
+    CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+pick:
+  runs-on: docker
+  outputs:
+    tag: ${{ steps.pick.outputs.tag }}
+  steps:
+    - id: pick
+      uses: https://forgejo.webgrip.dev/webgrip/workflows/.forgejo/composite-actions/pick-release@<tag>
+      with:
+        tag: ${{ inputs.tag }}
+
+promote:
+  needs: [pick]
+  uses: webgrip/workflows/.forgejo/workflows/cloudflare-deploy.yml@<tag>
+  with:
+    environment: promote
+    version-tag: ${{ needs.pick.outputs.tag }}
     apex-url: 'https://webgrip.nl'
   secrets:
     CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

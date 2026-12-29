@@ -47,6 +47,7 @@ jobs:
           scripts/chart-version.test.cjs
           scripts/cloudflare-staging.test.cjs
           scripts/internal-refs.test.cjs
+          scripts/pick-release.test.cjs
           scripts/renovate-trigger.test.cjs
           scripts/speed-floor.test.cjs
   release:
