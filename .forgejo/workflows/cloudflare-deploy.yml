@@ -3,9 +3,9 @@ name: '[Call] Cloudflare Static Deploy'
 # Deploys an assets-only Cloudflare Worker (a static site's dist/) with wrangler from
 # the consumer's own checkout: preview uploads on feature refs, production deploy plus
 # live-edge verification on the release ref. Artifact promotion (homelab ADR-0088) adds two
-# more: 'staging' uploads a release as a Workers version tagged with its git tag and serves it
-# on a preview alias, and 'promote' deploys that same version to production, so production runs
-# the bytes staging ran. Extracted from twente.dev and webgrip.nl,
+# more: 'staging' builds a release once, serves it from the site's staging Worker and uploads the
+# same build to the production Worker as a version tagged with its git tag, and 'promote' deploys
+# that version, so production runs the bytes staging ran. Extracted from twente.dev and webgrip.nl,
 # whose deploy jobs were hand-synced copies of each other (twente.dev ADR-0003 named
 # this extraction as its Phase 2).
 #
@@ -32,9 +32,10 @@ on:
       environment:
         description: >-
           Which deploy this call performs: 'preview' (wrangler versions upload),
-          'staging' (upload the release named by version-tag as a tagged version on the
-          staging-alias preview alias, then verify it), 'promote' (deploy the version tagged
-          version-tag to production, then verify the apex) or 'production' (build and
+          'staging' (build the release named by version-tag, deploy it to the staging Worker,
+          verify staging-url and upload the same build to the production Worker as a tagged
+          version), 'promote' (deploy the version tagged version-tag to production with that
+          release's routes, then verify the apex) or 'production' (build and
           wrangler deploy + edge verification, the pre-promotion path). Pass a LITERAL string:
           Forgejo v15 evaluates a caller's with-expressions at flatten time with an
           EMPTY github context, so ref-dependent expressions come out wrong there.
@@ -76,18 +77,26 @@ on:
       version-tag:
         description: >-
           The release's git tag (e.g. v1.4.0). 'staging' checks it out, builds it and tags the
-          uploaded Workers version with it; 'promote' deploys the version carrying it. Required for
-          both.
+          uploaded Workers version with it, and leaves a release that already has a version alone;
+          'promote' deploys the version carrying it. Required for both.
         type: string
         required: false
         default: ''
-      staging-alias:
-        description: "Preview alias a 'staging' upload is served on: https://<alias>-<worker>.<subdomain>.workers.dev"
+      staging-url:
+        description: >-
+          Public origin of the staging Worker, no trailing slash (e.g.
+          'https://staging.twente.dev'). It must answer with X-Robots-Tag: noindex. Required for
+          'staging'.
+        type: string
+        required: false
+        default: ''
+      staging-wrangler-env:
+        description: "wrangler environment ([env.<name>] in wrangler.toml) that holds the staging Worker"
         type: string
         required: false
         default: 'staging'
       wrangler-env:
-        description: "wrangler environment ([env.<name>] in wrangler.toml) passed as --env to the production job's deploy; empty deploys the top-level worker"
+        description: "wrangler environment ([env.<name>] in wrangler.toml) of the production Worker, passed as --env; empty uses the top-level worker"
         type: string
         required: false
         default: ''
@@ -116,6 +125,13 @@ on:
         type: string
         required: false
         default: 'pnpm build'
+      assets-directory:
+        description: >-
+          The assets.directory of wrangler.toml, relative to working-directory. 'promote' builds
+          nothing, and wrangler applies no route while this directory is missing.
+        type: string
+        required: false
+        default: 'dist'
       working-directory:
         description: 'Directory containing package.json, wrangler.toml and public/_redirects'
         type: string
@@ -317,9 +333,6 @@ jobs:
     environment: staging
     permissions:
       contents: read
-    outputs:
-      version-id: ${{ steps.upload.outputs.version-id }}
-      staging-url: ${{ steps.upload.outputs.staging-url }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -342,13 +355,8 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
         run: pnpm install --frozen-lockfile
 
-      - name: Build
-        shell: bash
-        working-directory: ${{ inputs.working-directory }}
-        run: ${{ inputs.build-command }}
-
-      - name: Upload the release as a tagged version
-        id: upload
+      - name: Look for this release
+        id: release
         shell: bash
         working-directory: ${{ inputs.working-directory }}
         env:
@@ -356,33 +364,71 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_ENV: ${{ inputs.wrangler-env }}
           VERSION_TAG: ${{ inputs.version-tag }}
-          STAGING_ALIAS: ${{ inputs.staging-alias }}
+          STAGING_URL: ${{ inputs.staging-url }}
         run: |
           set -euo pipefail
           [ -n "${VERSION_TAG}" ] || { echo "::error::version-tag is required to stage a release"; exit 1; }
-          pnpm exec wrangler versions upload ${WRANGLER_ENV:+--env "${WRANGLER_ENV}"} \
-            --tag "${VERSION_TAG}" --message "release ${VERSION_TAG}" \
-            --preview-alias "${STAGING_ALIAS}" | tee upload.log
-          version_id="$(grep -oiE 'version id: *[0-9a-f-]{36}' upload.log | grep -oE '[0-9a-f-]{36}' | head -1 || true)"
-          url="$(grep -oE "https://${STAGING_ALIAS}-[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev" upload.log | head -1 || true)"
-          [ -n "${url}" ] || { echo "::error::wrangler printed no ${STAGING_ALIAS} alias URL. Preview URLs must be enabled for this Worker."; exit 1; }
-          echo "version-id=${version_id}" >> "$GITHUB_OUTPUT"
-          echo "staging-url=${url}" >> "$GITHUB_OUTPUT"
-          {
-            echo "Staged ${VERSION_TAG} as Workers version ${version_id:-unknown}"
-            echo "Staging: ${url}"
-          } >> "$GITHUB_STEP_SUMMARY"
+          [ -n "${STAGING_URL}" ] || { echo "::error::staging-url is required to stage a release"; exit 1; }
+          if pnpm exec wrangler versions deploy ${WRANGLER_ENV:+--env "${WRANGLER_ENV}"} \
+            --version-tag "${VERSION_TAG}@100%" --yes --dry-run 2>&1 | tee lookup.log; then
+            echo "staged=true" >> "$GITHUB_OUTPUT"
+            echo "${VERSION_TAG} was staged before, nothing to do" >> "$GITHUB_STEP_SUMMARY"
+          elif grep -qF "No deployable version found with tag \"${VERSION_TAG}\"" lookup.log; then
+            echo "staged=false" >> "$GITHUB_OUTPUT"
+          elif grep -qF '[code: 10007]' lookup.log; then
+            echo "staged=false" >> "$GITHUB_OUTPUT"
+            echo "live=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::the production Worker does not exist yet, so ${VERSION_TAG} is staged but cannot be promoted. Publish the site once with environment: production."
+          else
+            echo "::error::could not tell whether ${VERSION_TAG} was staged before"
+            exit 1
+          fi
+
+      - name: Build
+        if: steps.release.outputs.staged == 'false'
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        run: ${{ inputs.build-command }}
+
+      - name: Deploy to the staging Worker
+        if: steps.release.outputs.staged == 'false'
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STAGING_ENV: ${{ inputs.staging-wrangler-env }}
+          VERSION_TAG: ${{ inputs.version-tag }}
+        run: pnpm exec wrangler deploy --env "${STAGING_ENV}" --tag "${VERSION_TAG}" --message "release ${VERSION_TAG}"
 
       - name: Verify staging
+        if: steps.release.outputs.staged == 'false'
         uses: https://forgejo.webgrip.dev/webgrip/workflows/.forgejo/composite-actions/edge-verify@main
         with:
-          origin: ${{ steps.upload.outputs.staging-url }}
+          origin: ${{ inputs.staging-url }}
           probe-path: ${{ inputs.edge-probe-path }}
           probe-expect: ${{ inputs.edge-probe-expect }}
           smoke-paths: ${{ inputs.smoke-paths }}
           not-found-path: ${{ inputs.not-found-path }}
           check-redirects: ${{ inputs.check-redirects }}
+          indexing: ${{ inputs.edge-probe-expect == '200' && 'noindex' || '' }}
           working-directory: ${{ inputs.working-directory }}
+
+      - name: Upload the same build for production
+        if: steps.release.outputs.staged == 'false' && steps.release.outputs.live != 'false'
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_ENV: ${{ inputs.wrangler-env }}
+          VERSION_TAG: ${{ inputs.version-tag }}
+          STAGING_URL: ${{ inputs.staging-url }}
+        run: |
+          set -euo pipefail
+          pnpm exec wrangler versions upload ${WRANGLER_ENV:+--env "${WRANGLER_ENV}"} \
+            --tag "${VERSION_TAG}" --message "release ${VERSION_TAG}"
+          echo "${VERSION_TAG} is on ${STAGING_URL} and ready to promote" >> "$GITHUB_STEP_SUMMARY"
 
   cfpromote:
     name: 'Promote to production'
@@ -421,11 +467,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_ENV: ${{ inputs.wrangler-env }}
           VERSION_TAG: ${{ inputs.version-tag }}
+          ASSETS_DIRECTORY: ${{ inputs.assets-directory }}
         run: |
           set -euo pipefail
           [ -n "${VERSION_TAG}" ] || { echo "::error::version-tag is required to promote a release"; exit 1; }
           pnpm exec wrangler versions deploy ${WRANGLER_ENV:+--env "${WRANGLER_ENV}"} \
             --version-tag "${VERSION_TAG}@100%" --message "promote ${VERSION_TAG}" --yes
+          mkdir -p "${ASSETS_DIRECTORY}"
+          pnpm exec wrangler triggers deploy ${WRANGLER_ENV:+--env "${WRANGLER_ENV}"}
           echo "Promoted ${VERSION_TAG} to production" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify the live edge
@@ -437,4 +486,5 @@ jobs:
           smoke-paths: ${{ inputs.smoke-paths }}
           not-found-path: ${{ inputs.not-found-path }}
           check-redirects: ${{ inputs.check-redirects }}
+          indexing: ${{ inputs.edge-probe-expect == '200' && 'index' || '' }}
           working-directory: ${{ inputs.working-directory }}

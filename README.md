@@ -364,6 +364,28 @@ for **every** rule in the consumer's `public/_redirects` — a redirect cannot s
 Pass `environment` as a literal; ref routing happens inside against `production-refs`.
 `pnpm exec wrangler`, never `dlx` (the allowBuilds hang).
 
+**Staging and promote** (homelab ADR-0088), one build for both environments:
+
+- `environment: staging` checks out `version-tag`, builds it once, deploys it to the staging Worker
+  (`[env.staging]` in wrangler.toml, or `staging-wrangler-env`), verifies `staging-url` and then
+  uploads the same build to the production Worker as a version tagged with the release. Production
+  does not change. A release that already has a version is left alone, so a re-run is safe.
+- `environment: promote` deploys the version tagged `version-tag` to production, applies that
+  release's routes and preview URL setting (`wrangler triggers deploy`), and verifies `apex-url`.
+  Promoting an older tag is the rollback. The `pick-release` composite action turns the tag of a
+  `workflow_dispatch` input, or no tag at all, into the release to promote.
+
+What a site needs for it:
+
+- A staging Worker with its own hostname in wrangler.toml, and a `public/_headers` rule on that
+  hostname that sends `X-Robots-Tag: noindex`. Staging fails without the header and promote fails
+  with it, unless `edge-probe-expect` is not 200.
+- A first `environment: production` run before the first promote. Cloudflare takes no version for a
+  Worker that was never deployed, so until then a release of a new site is staged, with a warning,
+  and there is nothing to promote.
+- A promote within the newest 100 versions of the Worker, previews included: wrangler finds no tag
+  beyond them.
+
 Release-driven deploys: call it from an `on: release: types: [published]` workflow, one call per
 target, with `release-channel` set and `enabled` decided by a plain job that reads
 `github.event.release.tag_name` on the runner (a flattened job's own `if` sees no release
@@ -402,6 +424,40 @@ release-channel:
       run: |
         tag='${{ github.event.release.tag_name }}'
         case "$tag" in *-*) echo "channel=prerelease" ;; *) echo "channel=stable" ;; esac >> "$GITHUB_OUTPUT"
+
+stage:
+  needs: [release]
+  uses: webgrip/workflows/.forgejo/workflows/cloudflare-deploy.yml@<tag>
+  with:
+    environment: staging
+    enabled: ${{ needs.release.outputs.tag != '' }}
+    version-tag: ${{ needs.release.outputs.tag }}
+    staging-url: 'https://staging.webgrip.nl'
+    apex-url: 'https://webgrip.nl'
+  secrets:
+    CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+pick:
+  runs-on: docker
+  outputs:
+    tag: ${{ steps.pick.outputs.tag }}
+  steps:
+    - id: pick
+      uses: https://forgejo.webgrip.dev/webgrip/workflows/.forgejo/composite-actions/pick-release@<tag>
+      with:
+        tag: ${{ inputs.tag }}
+
+promote:
+  needs: [pick]
+  uses: webgrip/workflows/.forgejo/workflows/cloudflare-deploy.yml@<tag>
+  with:
+    environment: promote
+    version-tag: ${{ needs.pick.outputs.tag }}
+    apex-url: 'https://webgrip.nl'
+  secrets:
+    CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
 deploy-staging:
   needs: [release-channel]
